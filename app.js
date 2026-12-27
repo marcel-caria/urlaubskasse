@@ -62,7 +62,7 @@ function connectFirebase() {
       localCache: storeMod.persistentLocalCache({ tabManager: storeMod.persistentMultipleTabManager() }),
     });
     if (LOCAL) storeMod.connectFirestoreEmulator(db, '127.0.0.1', 8088);
-    fb = { ...storeMod, db };
+    fb = { ...storeMod, db, uid: auth.currentUser.uid };
   })().catch(e => { fbLoading = null; throw e; });
   return fbLoading;
 }
@@ -184,6 +184,124 @@ async function openTrip() {
   }
 }
 
+// ---------- Freischaltung ----------
+// Kassen anlegen dürfen der Inhaber der App und wen er mit einem Einmal-Link freigeschaltet hat. Das prüft
+// firestore.rules; hier wird nur ausgeblendet, was der Server ohnehin ablehnt.
+
+const ownDoc = kind => fb.doc(fb.db, kind, fb.uid);
+const mayCreate = () => ['owner', 'creator'].includes(loadLocal('uk-role', null));
+
+async function fetchRole() {
+  if ((await fb.getDocFromServer(ownDoc('owners'))).exists()) return 'owner';
+  const creator = await fb.getDocFromServer(ownDoc('creators'));
+  if (!creator.exists()) return 'guest';
+  const unlock = await fb.getDocFromServer(fb.doc(fb.db, 'unlocks', creator.data().unlock));
+  return unlock.exists() && unlock.data().usedBy === fb.uid ? 'creator' : 'guest';
+}
+
+// Ohne Netz gilt die zuletzt bekannte Rolle.
+async function refreshRole() {
+  const role = await fetchRole();
+  if (role === loadLocal('uk-role', null)) return;
+  saveLocal('uk-role', role);
+  render();
+}
+
+// Geheime Links stehen hinter dem #, denn diesen Teil sendet der Browser nicht an den Webserver.
+const secretFromUrl = kind => new RegExp('#' + kind + '=(\\w+)').exec(location.hash)?.[1];
+
+async function becomeOwner(code) {
+  try {
+    await connectFirebase();
+    if (!(await fb.getDocFromServer(ownDoc('owners'))).exists()) await fb.setDoc(ownDoc('owners'), { code });
+    saveLocal('uk-role', 'owner');
+    toast('Du kannst auf diesem Gerät jetzt Freunde freischalten.');
+  } catch (e) {
+    console.error(e);
+    toast(e.code === 'permission-denied' ? 'Dieser Link ist ungültig.' : 'Keine Verbindung. Bitte öffne den Link noch einmal.');
+  }
+}
+
+// Fragt vor dem Einlösen nach, damit bloßes Öffnen den Link nicht verbraucht.
+async function redeemUnlock(id) {
+  const show = (text, ...buttons) => $('main').replaceChildren(h('h1', {}, 'Urlaubskasse'),
+    h('section', { class: 'card stack' }, h('p', { role: 'status' }, text), ...buttons));
+  const showAndWait = (text, label) => new Promise(resolve =>
+    show(text, h('button', { class: 'btn primary', onclick: resolve }, label)));
+  const finish = text => showAndWait(text, 'Weiter');
+  show('Lädt …');
+  try {
+    await connectFirebase();
+    const ref = fb.doc(fb.db, 'unlocks', id);
+    await refreshRole();
+    if (mayCreate()) return await finish('Du kannst schon eigene Kassen anlegen. Der Link ist noch unbenutzt, wenn ihn niemand anderes eingelöst hat.');
+    const unlock = await fb.getDocFromServer(ref);
+    if (!unlock.exists()) return await finish('Dieser Link ist nicht mehr gültig.');
+    if (unlock.data().usedBy) return await finish('Dieser Link wurde schon benutzt.');
+    await showAndWait('Mit diesem Link kannst du eigene Kassen anlegen. Er funktioniert nur einmal und gilt nur für diesen Browser.', 'Freischalten');
+    show('Lädt …');
+    const batch = fb.writeBatch(fb.db);
+    batch.update(ref, { usedBy: fb.uid, usedName: myName(), usedAt: Date.now() });
+    batch.set(ownDoc('creators'), { unlock: id });
+    await batch.commit();
+    saveLocal('uk-role', 'creator');
+    toast('Du kannst jetzt eigene Kassen anlegen.');
+  } catch (e) {
+    console.error(e);
+    await finish(e.code === 'permission-denied' ? 'Dieser Link wurde gerade schon benutzt.'
+      : 'Keine Verbindung. Bitte öffne den Link später noch einmal.');
+  }
+}
+
+let unlocks = [];
+let unlocksWatched = false;
+function watchUnlocks() {
+  if (unlocksWatched) return;
+  unlocksWatched = true;
+  fb.onSnapshot(fb.collection(fb.db, 'unlocks'), snap => {
+    unlocks = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.createdAt - a.createdAt);
+    renderUnlocks();
+  }, e => console.error(e));
+}
+
+const shareUnlock = id => share({
+  title: 'Urlaubskasse',
+  text: 'Mit diesem Link kannst du eigene Urlaubskassen anlegen. Er funktioniert nur einmal:',
+  url: location.origin + location.pathname + '#freischalten=' + id,
+});
+
+function renderUnlocks() {
+  $('unlockList')?.replaceChildren(...unlocks.map(u => {
+    const remove = h('button', { class: 'link', type: 'button' });
+    armDelete(remove, u.usedBy ? 'sperren' : 'zurückziehen', () => write(fb.deleteDoc(fb.doc(fb.db, 'unlocks', u.id))));
+    return h('li', { class: 'row' },
+      h('span', {}, u.label, h('small', {}, u.usedBy ? 'eingelöst von ' + u.usedName : 'noch nicht eingelöst')),
+      !u.usedBy && h('button', { class: 'link', type: 'button', onclick: () => shareUnlock(u.id) }, 'teilen'),
+      remove);
+  }));
+}
+
+function unlockSection() {
+  const label = h('input', { maxLength: 30, autocomplete: 'off', placeholder: 'z. B. Paul' });
+  const error = h('p', { class: 'error', role: 'alert', hidden: true }, 'Bitte gib ein, für wen der Link ist.');
+  const form = h('form', { class: 'card', noValidate: true },
+    h('h2', {}, 'Freunde freischalten'),
+    h('p', { class: 'muted' }, 'Wer einen Freischaltlink einlöst, kann eigene Kassen anlegen. Jeder Link funktioniert nur einmal.'),
+    h('label', { class: 'field' }, 'Für wen ist der Link?', label),
+    error, h('button', { class: 'btn primary' }, 'Freischaltlink erzeugen'),
+    h('ul', { class: 'rows', id: 'unlockList' }));
+  form.onsubmit = event => {
+    event.preventDefault();
+    error.hidden = !!label.value.trim();
+    if (!fb || !label.value.trim()) return;
+    const ref = fb.doc(fb.collection(fb.db, 'unlocks'));
+    write(fb.setDoc(ref, { label: label.value.trim(), createdAt: Date.now() }));
+    label.value = '';
+    shareUnlock(ref.id);
+  };
+  return form;
+}
+
 // ---------- Anzeige ----------
 
 function render() {
@@ -193,6 +311,7 @@ function render() {
     : !isMember(state.me) ? joinView()
     : tripView();
   $('main').replaceChildren(...view.filter(Boolean));
+  renderUnlocks();
   if ($('membersDialog').open) renderMembersList();
 }
 
@@ -250,6 +369,7 @@ function startView() {
       console.error(e);
       fail(!LOCAL && !FIREBASE_CONFIG.projectId
         ? 'Die App ist noch nicht mit Firebase verbunden (firebase-config.js).'
+        : e.code === 'permission-denied' ? 'Du bist nicht mehr dafür freigeschaltet, Kassen anzulegen.'
         : 'Das Anlegen hat nicht geklappt. Bist du online?');
     }
   };
@@ -263,21 +383,26 @@ function startView() {
     // Auf dem iPhone hat die App auf dem Startbildschirm einen eigenen Speicher, und Links öffnen sich in Safari.
     // Ohne dieses Feld käme man dort in keine bestehende Kasse.
     navigator.standalone && inviteForm(),
-    form,
+    mayCreate() ? form
+      : loadLocal('uk-role', null) && h('p', { class: 'card muted' },
+          'Neue Kassen kann nur anlegen, wer dafür freigeschaltet wurde. Einer bestehenden Kasse trittst du über den Einladungslink bei.'),
+    loadLocal('uk-role', null) === 'owner' && unlockSection(),
   ];
 }
 
 function inviteForm() {
   const link = h('input', { type: 'url', autocomplete: 'off', placeholder: 'https://…' });
-  const error = h('p', { class: 'error', role: 'alert', hidden: true }, 'Das ist kein Einladungslink.');
+  const error = h('p', { class: 'error', role: 'alert', hidden: true }, 'Das ist kein Link für die Urlaubskasse.');
   const form = h('form', { class: 'card', noValidate: true },
-    h('h2', {}, 'Einladungslink öffnen'),
+    h('h2', {}, 'Link öffnen'),
     h('label', { class: 'field' }, 'Link hier einfügen', link),
     error, h('button', { class: 'btn primary' }, 'Öffnen'));
   form.onsubmit = event => {
     event.preventDefault();
     const id = /[?&]kasse=(\w+)/.exec(link.value)?.[1];
+    const secret = /#(freischalten|inhaber)=\w+/.exec(link.value)?.[0];
     if (id) location.search = '?kasse=' + id;
+    else if (secret) location.hash = secret;
     else error.hidden = false;
   };
   return form;
@@ -459,17 +584,22 @@ function settleView() {
   ];
 }
 
-async function shareTrip() {
-  const url = location.origin + location.pathname + '?kasse=' + state.tripId;
+const shareTrip = () => share({
+  title: state.trip.name,
+  text: `Trag hier deine Ausgaben für „${state.trip.name}“ ein:`,
+  url: location.origin + location.pathname + '?kasse=' + state.tripId,
+});
+
+async function share(content) {
   if (navigator.share) {
-    try { await navigator.share({ title: state.trip.name, text: `Trag hier deine Ausgaben für „${state.trip.name}“ ein:`, url }); } catch {}
+    try { await navigator.share(content); } catch {}
     return;
   }
   try {
-    await navigator.clipboard.writeText(url);
+    await navigator.clipboard.writeText(content.url);
     toast('Link kopiert');
   } catch {
-    prompt('Link zum Teilen:', url);
+    prompt('Link zum Teilen:', content.url);
   }
 }
 
@@ -687,8 +817,23 @@ function openNameDialog() {
 // ---------- Start ----------
 
 navigator.serviceWorker?.register('sw.js').catch(e => console.error(e));
+// Ein geheimer Link kann auch in der schon offenen App eintreffen.
+addEventListener('hashchange', () => location.reload());
 if (state.tripId) openTrip();
-else {
+else openStart();
+
+async function openStart() {
+  const ownerCode = secretFromUrl('inhaber'), unlockId = secretFromUrl('freischalten');
   if (!myName()) await askName('Gemeinsame Ausgaben im Urlaub eintragen und am Ende fair aufteilen.');
+  if (ownerCode) await becomeOwner(ownerCode);
+  else if (unlockId) await redeemUnlock(unlockId);
+  if (ownerCode || unlockId) history.replaceState(null, '', location.pathname);
   render();
+  try {
+    await connectFirebase();
+    await refreshRole();
+    if (loadLocal('uk-role', null) === 'owner') watchUnlocks();
+  } catch (e) {
+    console.error(e);
+  }
 }

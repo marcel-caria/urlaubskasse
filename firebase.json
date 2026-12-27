@@ -13,6 +13,7 @@
     "public": ".",
     "ignore": [
       "firebase.json",
+      "inhaberlink.txt",
       "**/.*",
       "**/node_modules/**",
       "test/**"

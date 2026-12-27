@@ -1,5 +1,6 @@
 rules_version = '2';
 
+// Kassen anlegen dürfen nur der Inhaber und wen er mit einem Freischaltlink freigeschaltet hat.
 // Wer die ID einer Kasse kennt (Einladungslink), darf alles darin sehen und ändern.
 // Kassen lassen sich nicht auflisten, deshalb ist die zufällige ID der Schlüssel.
 service cloud.firestore {
@@ -13,12 +14,59 @@ service cloud.firestore {
       return value is string && value.size() > 0 && value.size() <= maxLength;
     }
 
+    function isOwner() {
+      return signedIn() && exists(/databases/$(database)/documents/owners/$(request.auth.uid));
+    }
+
+    // Löscht der Inhaber den Freischaltlink, erlischt damit auch die Freischaltung.
+    function isUnlocked() {
+      let creator = /databases/$(database)/documents/creators/$(request.auth.uid);
+      return exists(creator)
+        && get(/databases/$(database)/documents/unlocks/$(get(creator).data.unlock)).data.usedBy == request.auth.uid;
+    }
+
+    // Inhaber wird, wer den geheimen Code kennt. Hier steht nur dessen Prüfsumme.
+    match /owners/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['code'])
+        && hashing.sha256(request.resource.data.code).toHexString().lower() == '832da8a3c2bfc5b8d5fa384435910494c278522f204f96c08a5edf7627c9d7de';
+    }
+
+    // Ein Freischaltlink ist offen, solange usedBy fehlt, und lässt sich genau einmal einlösen.
+    match /unlocks/{unlockId} {
+      allow get: if signedIn();
+      allow list, delete: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['label', 'createdAt'])
+        && isText(request.resource.data.label, 30)
+        && request.resource.data.createdAt is int;
+      allow update: if signedIn()
+        && !('usedBy' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedName', 'usedAt'])
+        && request.resource.data.usedBy == request.auth.uid
+        && isText(request.resource.data.usedName, 30)
+        && request.resource.data.usedAt is int;
+    }
+
+    // Wird zusammen mit dem Einlösen geschrieben und verweist auf den eingelösten Link.
+    match /creators/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['unlock'])
+        && getAfter(/databases/$(database)/documents/unlocks/$(request.resource.data.unlock)).data.usedBy == uid;
+    }
+
     match /trips/{tripId} {
       allow get: if signedIn();
-      allow create, update: if signedIn()
-        && request.resource.data.keys().hasOnly(['name', 'createdAt'])
-        && isText(request.resource.data.name, 60)
-        && request.resource.data.createdAt is int;
+      allow create: if validTrip() && (isOwner() || isUnlocked());
+      allow update: if signedIn() && validTrip();
+
+      function validTrip() {
+        return request.resource.data.keys().hasOnly(['name', 'createdAt'])
+          && isText(request.resource.data.name, 60)
+          && request.resource.data.createdAt is int;
+      }
 
       match /members/{memberId} {
         allow read, delete: if signedIn();

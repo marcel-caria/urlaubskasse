@@ -12,6 +12,7 @@ Browser-App für gemeinsame Reisekosten: Jeder trägt seine Ausgaben ein, alle s
 - **Rückzahlung eintragen:** Im zweiten Tab von „+ Eintrag“ die Person und den Betrag angeben. Das ändert nur die Salden, nicht die Ausgaben.
 - **Abrechnung** zeigt den Saldo jeder Person und schlägt Überweisungen zum Ausgleich vor.
 - **Mein Stand** zeigt die eigenen Werte: Saldo, bezahlt, Anteil, Rückzahlungen und die Gesamtausgaben der Gruppe.
+- **Kassen anlegen** dürfen nur der Inhaber und wen er freigeschaltet hat. Beitreten kann jeder mit Einladungslink. Der Inhaber erzeugt auf der Startseite Freischaltlinks, die je genau einmal funktionieren, und kann sie zurückziehen oder die Freischaltung wieder sperren. Eine Freischaltung gilt für einen Browser.
 - **Teilnehmer** zeigt den Einladungslink und alle Personen. Entfernen geht nur, solange eine Person in keinem Eintrag namentlich vorkommt; Ausgaben für alle verteilen sich dann auf die übrigen.
 - **Ohne Netz** lässt sich die Kasse weiter ansehen und ergänzen, sobald sie auf dem Gerät einmal geladen wurde. Zum Nachsenden muss die App wieder offen sein.
 
@@ -30,7 +31,9 @@ Wer den Link hat, kann alles sehen und ändern.
 | `firestore.rules` | Zugriffsregeln |
 | `firebase-config.js` | Verbindung zum Firebase-Projekt |
 
-Daten: `trips/{id}` mit den Untersammlungen `members`, `expenses` und `repayments`.
+Der geheime Inhaberlink steht nur lokal in `inhaberlink.txt` (nicht im Repository), in `firestore.rules` nur die Prüfsumme seines Codes.
+
+Daten: `unlocks` (Freischaltlinks), `creators` und `owners` (Rechte je Browser) sowie `trips/{id}` mit den Untersammlungen `members`, `expenses` und `repayments`.
 
 Beim Wechsel der Firebase-SDK-Version `app.js` und `sw.js` gemeinsam ändern und in `sw.js` den Namen `CACHE` hochzählen.
 
@@ -38,7 +41,7 @@ Beim Wechsel der Firebase-SDK-Version `app.js` und `sw.js` gemeinsam ändern und
 
 Braucht Node, Java und die Firebase CLI. Auf `localhost` nutzt die App immer den Emulator, nie das echte Projekt. Die Daten sind nach dem Beenden weg.
 
-- `npm start`, dann http://localhost:5000/. Ein zweites Gerät lässt sich mit einem privaten Fenster nachstellen.
+- `npm start`, dann http://localhost:5000/. Zum Anlegen von Kassen den lokalen Link aus `inhaberlink.txt` öffnen. Ein zweites Gerät lässt sich mit einem privaten Fenster nachstellen.
 - `npm test` prüft die Berechnung.
 - `npm run test:regeln` prüft die Zugriffsregeln (`npm start` vorher beenden).
 

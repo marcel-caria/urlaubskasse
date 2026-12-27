@@ -1,8 +1,9 @@
 // Hält die App selbst offline verfügbar. Die Ausgaben speichert Firestore in seinem eigenen Zwischenspeicher.
 // Die SDK-Version muss mit der in app.js übereinstimmen.
-const CACHE = 'urlaubskasse-1';
+const CACHE = 'urlaubskasse-2';
 const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/';
-const APP_FILES = ['./', 'app.js', 'berechnung.js', 'firebase-config.js'];
+const APP_FILES = ['./', 'app.js', 'berechnung.js', 'firebase-config.js',
+  'manifest.webmanifest', 'icon/favicon.svg', 'icon/icon-192.png'];
 const SDK_FILES = ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => SDK + f);
 const NETWORK_TIMEOUT = 3000;
 

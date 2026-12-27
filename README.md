@@ -15,6 +15,8 @@ Browser-App für gemeinsame Reisekosten: Jeder trägt seine Ausgaben ein, alle s
 - **Teilnehmer** zeigt den Einladungslink und alle Personen. Entfernen geht nur, solange eine Person in keinem Eintrag namentlich vorkommt; Ausgaben für alle verteilen sich dann auf die übrigen.
 - **Ohne Netz** lässt sich die Kasse weiter ansehen und ergänzen, sobald sie auf dem Gerät einmal geladen wurde. Zum Nachsenden muss die App wieder offen sein.
 
+- **Als App:** Im Browser „Zum Startbildschirm hinzufügen“ wählen. Auf dem iPhone hat die App einen eigenen Speicher; dort den Einladungslink einmal auf der Startseite einfügen.
+
 Wer den Link hat, kann alles sehen und ändern.
 
 ## Technik
@@ -24,6 +26,7 @@ Wer den Link hat, kann alles sehen und ändern.
 | `index.html`, `app.js` | Oberfläche und Firestore-Anbindung |
 | `berechnung.js` | Aufteilung, Salden und Ausgleich in ganzen Cent |
 | `sw.js` | Service Worker, macht die App selbst offline verfügbar |
+| `manifest.webmanifest`, `icon/` | Icon und Angaben für den Startbildschirm |
 | `firestore.rules` | Zugriffsregeln |
 | `firebase-config.js` | Verbindung zum Firebase-Projekt |
 

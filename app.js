@@ -260,8 +260,27 @@ function startView() {
     trips.length > 0 && h('section', { class: 'card' }, h('h2', {}, 'Deine Kassen'),
       h('ul', { class: 'rows' }, trips.map(t =>
         h('li', {}, h('a', { class: 'row', href: '?kasse=' + encodeURIComponent(t.id) }, h('span', {}, t.name)))))),
+    // Auf dem iPhone hat die App auf dem Startbildschirm einen eigenen Speicher, und Links öffnen sich in Safari.
+    // Ohne dieses Feld käme man dort in keine bestehende Kasse.
+    navigator.standalone && inviteForm(),
     form,
   ];
+}
+
+function inviteForm() {
+  const link = h('input', { type: 'url', autocomplete: 'off', placeholder: 'https://…' });
+  const error = h('p', { class: 'error', role: 'alert', hidden: true }, 'Das ist kein Einladungslink.');
+  const form = h('form', { class: 'card', noValidate: true },
+    h('h2', {}, 'Einladungslink öffnen'),
+    h('label', { class: 'field' }, 'Link hier einfügen', link),
+    error, h('button', { class: 'btn primary' }, 'Öffnen'));
+  form.onsubmit = event => {
+    event.preventDefault();
+    const id = /[?&]kasse=(\w+)/.exec(link.value)?.[1];
+    if (id) location.search = '?kasse=' + id;
+    else error.hidden = false;
+  };
+  return form;
 }
 
 // Wartet auf den Server, damit nur Links geteilt werden, die bei anderen auch funktionieren.

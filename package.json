@@ -1,0 +1,10 @@
+{
+  "name": "urlaubskasse",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "firebase emulators:start --project demo-urlaubskasse",
+    "test": "node --test test/berechnung.test.js",
+    "test:regeln": "firebase emulators:exec --project demo-urlaubskasse --only auth,firestore \"node --test test/regeln.test.js\""
+  }
+}

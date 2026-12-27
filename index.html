@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Urlaubskasse</title>
+<style>
+  :root {
+    --bg: #f3f5f4;
+    --surface: #ffffff;
+    --other: #f0f2f1;
+    --text: #17211d;
+    --muted: #5d6b65;
+    --line: #d3dcd7;
+    --accent: #17695a;
+    --accent-text: #ffffff;
+    --plus: #1b7a45;
+    --minus: #b93a2b;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111815;
+      --surface: #1a2420;
+      --other: #252f2b;
+      --text: #e5ece9;
+      --muted: #98a8a1;
+      --line: #2f3d37;
+      --accent: #5cc0aa;
+      --accent-text: #0d1512;
+      --plus: #62c98d;
+      --minus: #f08573;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 12px 12px 96px; display: grid; gap: 12px; }
+  h1 { font-size: 1.25rem; margin: 0; overflow-wrap: anywhere; }
+  h2 { font-size: 1rem; margin: 0 0 8px; }
+  p { margin: 0; }
+  .muted { color: var(--muted); font-size: .875rem; }
+  .topbar { display: flex; justify-content: space-between; gap: 8px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .note { border-left: 4px solid var(--accent); }
+
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .btn { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  a.btn { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .btn.danger { color: var(--minus); }
+  .link { background: none; border: 0; padding: 4px 0; color: var(--accent); text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+  .stats strong { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+  .stats .main, .stats .total { grid-column: 1 / -1; }
+  .stats .main strong { font-size: 1.75rem; }
+  .plus { color: var(--plus); }
+  .minus { color: var(--minus); }
+
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tabs.three { grid-template-columns: repeat(3, 1fr); }
+  .tabs.three button { padding: 8px 4px; }
+  .tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .rows > li + li { border-top: 1px solid var(--line); }
+  .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 0; text-align: left; background: none; border: 0; }
+  .row > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .row .amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .row small { display: block; color: var(--muted); font-weight: 400; }
+
+  .entry { display: grid; gap: 4px; width: calc(100% + 24px); margin: 0 -12px; padding: 8px 12px; text-align: left; background: none; border: 0; }
+  .entry.other { background: var(--other); }
+  .line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .line .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .line .payer { flex: 0 0 26%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .line .amount { flex: none; min-width: 84px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .line.small { font-size: 13px; color: var(--muted); }
+  .line .time { flex: none; min-width: 35px; font-variant-numeric: tabular-nums; }
+  .line .share { flex: none; margin-left: auto; white-space: nowrap; }
+  /* Auf schmalen Handys schrumpfen die Kästchen, damit es bei einer Zeile bleibt. Erst große Gruppen brechen um. */
+  .boxes { flex: 0 1 auto; min-width: 0; display: flex; gap: 3px; }
+  .boxes.many { flex-wrap: wrap; }
+  .boxes span { flex: 0 1 14px; width: 14px; height: 14px; border: 1px solid var(--muted); border-radius: 3px; color: var(--plus); font-size: 11px; font-weight: 700; line-height: 12px; display: flex; justify-content: center; min-width: 0; }
+  .boxes.many span { flex-shrink: 0; }
+
+  .add { position: fixed; right: max(16px, calc(50vw - 304px)); bottom: 16px; min-height: 52px; border-radius: 26px; padding: 8px 22px; box-shadow: 0 3px 10px rgb(0 0 0 / .25); }
+
+  form { display: grid; gap: 12px; }
+  label.field { display: grid; gap: 4px; font-size: .875rem; color: var(--muted); }
+  .field input, .field select, .field textarea { width: 100%; min-height: 44px; padding: 8px 10px; font-size: 1rem; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  .pair { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
+  .pair > * { min-width: 0; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { padding: 0; font-size: .875rem; color: var(--muted); }
+  .check { display: flex; align-items: center; gap: 10px; min-height: 40px; overflow-wrap: anywhere; }
+  .check input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+  #expenseSharedBy { padding-left: 30px; }
+  .error { color: var(--minus); font-size: .875rem; }
+  .actions { display: flex; gap: 8px; }
+  .actions > :last-child { margin-left: auto; }
+
+  dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; border: 1px solid var(--line); border-radius: 14px; padding: 16px; background: var(--surface); color: var(--text); }
+  .wide { width: 100%; }
+  .stack { display: grid; gap: 8px; }
+  .stack h2 { margin: 0; }
+  .stack .link { justify-self: start; }
+  #membersList { margin: 8px 0; }
+  dialog .tabs { margin-bottom: 12px; }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  /* Als Popover liegt die Meldung auch über einem offenen Dialog. */
+  #toast { position: fixed; inset: auto auto 80px 50%; margin: 0; border: 0; transform: translateX(-50%); max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 10px; background: var(--text); color: var(--bg); }
+</style>
+</head>
+<body>
+<main id="main"><p class="muted">Lädt …</p></main>
+
+<dialog id="entryDialog">
+  <h2 id="entryHeading"></h2>
+  <div class="tabs" id="entryTabs">
+    <button type="button" class="btn" id="expenseTab">Ausgabe</button>
+    <button type="button" class="btn" id="repaymentTab">Rückzahlung</button>
+  </div>
+  <form id="expenseForm" novalidate>
+    <label class="field">Betrag in Euro<input id="expenseAmount" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+    <label class="field">Wofür?<input id="expenseTitle" maxlength="80" autocomplete="off" placeholder="z. B. Supermarkt"></label>
+    <div class="pair">
+      <label class="field">Datum<input id="expenseDate" type="date"></label>
+      <label class="field">Uhrzeit<input id="expenseTime" type="time"></label>
+    </div>
+    <label class="field">Bezahlt von<select id="expensePaidBy"></select></label>
+    <fieldset>
+      <legend>Aufteilen auf</legend>
+      <label class="check"><input type="radio" name="sharedBy" id="sharedByAll"><span>Alle Teilnehmer, auch wer später beitritt</span></label>
+      <label class="check"><input type="radio" name="sharedBy" id="sharedBySome"><span>Nur bestimmte Personen</span></label>
+      <div id="expenseSharedBy"></div>
+      <p class="muted" id="expenseShare"></p>
+    </fieldset>
+    <p class="error" id="expenseError" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="btn danger" id="expenseDelete">Löschen</button>
+      <button type="button" class="btn" data-close>Abbrechen</button>
+      <button class="btn primary">Speichern</button>
+    </div>
+  </form>
+  <form id="repaymentForm" novalidate>
+    <label class="field"><span id="repaymentToLabel"></span><select id="repaymentTo"></select></label>
+    <label class="field">Betrag in Euro<input id="repaymentAmount" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+    <p class="muted" id="repaymentHint"></p>
+    <p class="error" id="repaymentError" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="btn danger" id="repaymentDelete">Löschen</button>
+      <button type="button" class="btn" data-close>Abbrechen</button>
+      <button class="btn primary">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="membersDialog">
+  <h2>Teilnehmer</h2>
+  <button type="button" class="btn primary wide" id="shareButton">Einladungslink teilen</button>
+  <ul class="rows" id="membersList"></ul>
+  <div class="actions">
+    <button type="button" class="btn" data-close>Schließen</button>
+  </div>
+</dialog>
+
+<dialog id="nameDialog">
+  <form id="nameForm" novalidate>
+    <h2>Dein Name</h2>
+    <p class="muted">Er gilt für alle deine Kassen.</p>
+    <label class="field">Name<input id="nameInput" maxlength="30" autocomplete="off"></label>
+    <p class="error" id="nameError" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="btn" data-close>Abbrechen</button>
+      <button class="btn primary">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" popover="manual"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

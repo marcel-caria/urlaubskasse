@@ -63,7 +63,8 @@ service cloud.firestore {
       allow update: if signedIn() && validTrip();
 
       function validTrip() {
-        return request.resource.data.keys().hasOnly(['name', 'createdAt'])
+        return request.resource.data.keys().hasOnly(['name', 'createdAt', 'changes'])
+          && (!('changes' in request.resource.data) || request.resource.data.changes is int)
           && isText(request.resource.data.name, 60)
           && request.resource.data.createdAt is int;
       }

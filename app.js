@@ -79,6 +79,15 @@ function write(promise) {
   });
 }
 
+// Zählt mit jeder Änderung den Zähler der Kasse hoch. Daran erkennt die Startseite anderer Geräte,
+// dass es etwas Neues gibt, ohne alle Einträge zu laden.
+function writeChange(fill) {
+  const batch = fb.writeBatch(fb.db);
+  fill(batch);
+  batch.update(tripDoc(state.tripId), { changes: fb.increment(1) });
+  write(batch.commit());
+}
+
 // ---------- Zustand ----------
 
 const state = {
@@ -91,6 +100,7 @@ const state = {
   problem: null,
   me: null,
   tab: 'expenses',
+  showTrash: false,
 };
 
 const byCreation = (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
@@ -98,7 +108,21 @@ const byCreation = (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1)
 const byNewest = (a, b) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? '') || byCreation(b, a);
 const memberName = id => state.members.find(m => m.id === id)?.name ?? 'Entferntes Mitglied';
 const isMember = id => state.members.some(m => m.id === id);
+
+// Die eigene Kassenliste liegt nur in diesem Browser: { id, name, seen, trashedAt }. seen und trashedAt sind Stände
+// des Änderungszählers: zuletzt gesehen und beim Verschieben in den Papierkorb.
 const myTrips = () => loadLocal('uk-trips', []);
+const inTrash = trip => trip.trashedAt !== undefined;
+
+function updateTrip(id, change) {
+  saveLocal('uk-trips', myTrips().map(t => t.id === id ? { ...t, ...change } : t));
+}
+
+// Wer die Kasse geöffnet vor sich hat, hat ihre Änderungen gesehen.
+function markSeen() {
+  if (state.trip && !document.hidden) updateTrip(state.tripId, { seen: state.trip.changes ?? 0 });
+}
+addEventListener('visibilitychange', markSeen);
 
 // Der eigene Name gilt für alle Kassen in diesem Browser.
 const myName = () => loadLocal('uk-name', '');
@@ -158,7 +182,10 @@ async function openTrip() {
       state.trip = snap.data();
       state.problem = null;
       document.title = state.trip.name + ' – Urlaubskasse';
-      saveLocal('uk-trips', [{ id: state.tripId, name: state.trip.name }, ...myTrips().filter(t => t.id !== state.tripId)]);
+      // Öffnen holt die Kasse auch aus dem Papierkorb zurück.
+      const { trashedAt, ...known } = myTrips().find(t => t.id === state.tripId) ?? {};
+      saveLocal('uk-trips', [{ ...known, id: state.tripId, name: state.trip.name }, ...myTrips().filter(t => t.id !== state.tripId)]);
+      markSeen();
     } else {
       state.problem = state.synced
         ? 'Diese Kasse gibt es nicht. Bitte prüfe den Link.'
@@ -312,6 +339,7 @@ function render() {
     : tripView();
   $('main').replaceChildren(...view.filter(Boolean));
   renderUnlocks();
+  renderTripList();
   if ($('membersDialog').open) renderMembersList();
 }
 
@@ -347,8 +375,89 @@ function askName(intro) {
   });
 }
 
+// ---------- Kassenliste und Papierkorb ----------
+
+// Beobachtet auf der Startseite nur den Änderungszähler jeder Kasse, auch im Papierkorb.
+function watchTrips() {
+  for (const { id } of myTrips()) {
+    fb.onSnapshot(tripDoc(id), snap => {
+      const trip = myTrips().find(t => t.id === id);
+      if (!trip || !snap.exists()) return;
+      const { name, changes = 0 } = snap.data();
+      latestChanges.set(id, changes);
+      // Ein noch unbekannter Stand gilt als gesehen, sonst wären anfangs alle Kassen markiert.
+      const update = { name, seen: trip.seen ?? changes };
+      if (inTrash(trip)) {
+        update.trashedAt = trip.trashedAt ?? changes;
+        if (changes > update.trashedAt) {
+          update.trashedAt = undefined;
+          toast(`In „${name}“ hat sich etwas geändert. Die Kasse ist wieder in deiner Liste.`);
+        }
+      }
+      updateTrip(id, update);
+      renderTripList();
+    }, e => console.error(e));
+  }
+}
+const latestChanges = new Map();
+const hasNews = trip => latestChanges.get(trip.id) > (trip.seen ?? Infinity);
+
+function trashIcon() {
+  const template = document.createElement('template');
+  template.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
+  return template.content;
+}
+
+// Die Kasse verschwindet nur aus der eigenen Liste. Für die anderen Teilnehmer ändert sich nichts.
+function moveToTrash(trip) {
+  updateTrip(trip.id, { trashedAt: latestChanges.get(trip.id) ?? null });
+  renderTripList();
+}
+
+function restoreTrip(trip) {
+  updateTrip(trip.id, { trashedAt: undefined });
+  renderTripList();
+}
+
+function showTrash(show) {
+  state.showTrash = show;
+  render();
+}
+
+// Wird einzeln erneuert, damit eine Änderung von außen keine angefangene Eingabe auf der Startseite löscht.
+function renderTripList() {
+  const list = $('tripList');
+  if (!list) return;
+  const trips = myTrips(), trashed = trips.filter(inTrash), current = trips.filter(t => !inTrash(t));
+  if (state.showTrash) {
+    list.replaceChildren(trashed.length
+      ? h('ul', { class: 'rows' }, trashed.map(t => h('li', { class: 'row' }, h('span', {}, t.name),
+          h('button', { class: 'link', type: 'button', onclick: () => restoreTrip(t) }, 'Wiederherstellen'))))
+      : h('p', { class: 'muted' }, 'Der Papierkorb ist leer.'));
+    return;
+  }
+  list.hidden = !trips.length;
+  list.replaceChildren(h('h2', {}, 'Deine Kassen'),
+    current.length
+      ? h('ul', { class: 'rows' }, current.map(t => h('li', { class: 'trip' },
+          h('a', { class: hasNews(t) ? 'row news' : 'row', href: '?kasse=' + encodeURIComponent(t.id) },
+            h('span', {}, t.name, hasNews(t) && h('span', { class: 'star', title: 'Neue Einträge', role: 'img', 'aria-label': 'Neue Einträge' }, ' ★'))),
+          h('button', { class: 'icon', type: 'button', title: 'In den Papierkorb', 'aria-label': `„${t.name}“ in den Papierkorb`, onclick: () => moveToTrash(t) }, trashIcon()))))
+      : h('p', { class: 'muted' }, 'Alle deine Kassen liegen im Papierkorb.'),
+    trashed.length ? h('button', { class: 'btn', type: 'button', onclick: () => showTrash(true) }, `Papierkorb (${trashed.length})`) : '');
+}
+
+function trashView() {
+  return [
+    h('nav', { class: 'topbar' }, h('button', { class: 'btn', onclick: () => showTrash(false) }, 'Zurück')),
+    h('h1', {}, 'Papierkorb'),
+    h('p', { class: 'muted' }, 'Diese Kassen sind nur aus deiner Liste entfernt. Ändert sich etwas darin, kommen sie von selbst zurück.'),
+    h('section', { class: 'card', id: 'tripList' }),
+  ];
+}
+
 function startView() {
-  const trips = myTrips();
+  if (state.showTrash) return trashView();
   const name = h('input', { maxLength: 60, autocomplete: 'off', placeholder: 'z. B. Kroatien 2027' });
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const submit = h('button', { class: 'btn primary' }, 'Kasse anlegen');
@@ -377,9 +486,7 @@ function startView() {
     h('header', {}, h('h1', {}, 'Urlaubskasse'),
       h('p', { class: 'muted' }, `Du bist ${myName()} · `,
         h('button', { class: 'link', onclick: openNameDialog }, 'Namen ändern'))),
-    trips.length > 0 && h('section', { class: 'card' }, h('h2', {}, 'Deine Kassen'),
-      h('ul', { class: 'rows' }, trips.map(t =>
-        h('li', {}, h('a', { class: 'row', href: '?kasse=' + encodeURIComponent(t.id) }, h('span', {}, t.name)))))),
+    h('section', { class: 'card', id: 'tripList' }),
     // Auf dem iPhone hat die App auf dem Startbildschirm einen eigenen Speicher, und Links öffnen sich in Safari.
     // Ohne dieses Feld käme man dort in keine bestehende Kasse.
     navigator.standalone && inviteForm(),
@@ -449,7 +556,7 @@ function joinView() {
 function joinTrip() {
   if (state.members.length >= 50) return toast('Mehr als 50 Personen sind nicht möglich.');
   const ref = fb.doc(collectionOf('members'));
-  write(fb.setDoc(ref, { name: myName(), createdAt: Date.now() }));
+  writeChange(batch => batch.set(ref, { name: myName(), createdAt: Date.now() }));
   setMe(ref.id);
 }
 
@@ -701,7 +808,7 @@ function fillRepaymentForm(repayment) {
   const ref = repayment ? fb.doc(collectionOf('repayments'), repayment.id) : fb.doc(collectionOf('repayments'));
   $('repaymentDelete').hidden = !repayment;
   armDelete($('repaymentDelete'), 'Löschen', () => {
-    write(fb.deleteDoc(ref));
+    writeChange(batch => batch.delete(ref));
     $('entryDialog').close();
   });
   $('repaymentForm').onsubmit = event => {
@@ -716,7 +823,7 @@ function fillRepaymentForm(repayment) {
     };
     if (!data.to) return showError('repaymentError', 'Es gibt noch keine andere Person in dieser Kasse.');
     if (!data.amount) return showError('repaymentError', 'Bitte gib einen gültigen Betrag ein, z. B. 12,50.');
-    write(fb.setDoc(ref, data));
+    writeChange(batch => batch.set(ref, data));
     $('entryDialog').close();
   };
 }
@@ -752,7 +859,7 @@ function fillExpenseForm(expense) {
   const ref = expense ? fb.doc(collectionOf('expenses'), expense.id) : fb.doc(collectionOf('expenses'));
   $('expenseDelete').hidden = !expense;
   armDelete($('expenseDelete'), 'Löschen', () => {
-    write(fb.deleteDoc(ref));
+    writeChange(batch => batch.delete(ref));
     $('entryDialog').close();
   });
   $('expenseForm').onsubmit = event => {
@@ -771,7 +878,7 @@ function fillExpenseForm(expense) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date)) return showError('expenseError', 'Bitte wähle ein Datum.');
     if (!/^\d{2}:\d{2}$/.test(data.time)) return showError('expenseError', 'Bitte gib eine Uhrzeit ein.');
     if (!data.sharedBy.length) return showError('expenseError', 'Bitte wähle mindestens eine Person aus.');
-    write(fb.setDoc(ref, data));
+    writeChange(batch => batch.set(ref, data));
     $('entryDialog').close();
   };
 }
@@ -790,7 +897,7 @@ function renderMembersList() {
   ]);
   $('membersList').replaceChildren(...state.members.map(m => {
     const remove = h('button', { class: 'link' });
-    armDelete(remove, 'entfernen', () => write(fb.deleteDoc(fb.doc(collectionOf('members'), m.id))));
+    armDelete(remove, 'entfernen', () => writeChange(batch => batch.delete(fb.doc(collectionOf('members'), m.id))));
     return h('li', { class: 'row' },
       h('span', {}, m.name, m.id === state.me && h('small', {}, 'Das bist du')),
       // Rückweg, falls jemand beim Beitreten die falsche Person gewählt hat.
@@ -831,6 +938,7 @@ async function openStart() {
   render();
   try {
     await connectFirebase();
+    watchTrips();
     await refreshRole();
     if (loadLocal('uk-role', null) === 'owner') watchUnlocks();
   } catch (e) {

@@ -13,6 +13,7 @@ Browser-App für gemeinsame Reisekosten: Jeder trägt seine Ausgaben ein, alle s
 - **Abrechnung** zeigt den Saldo jeder Person und schlägt Überweisungen zum Ausgleich vor.
 - **Mein Stand** zeigt die eigenen Werte: Saldo, bezahlt, Anteil, Rückzahlungen und die Gesamtausgaben der Gruppe.
 - **Kassen anlegen** dürfen nur der Inhaber und wen er freigeschaltet hat. Beitreten kann jeder mit Einladungslink. Der Inhaber erzeugt auf der Startseite Freischaltlinks, die je genau einmal funktionieren, und kann sie zurückziehen oder die Freischaltung wieder sperren. Eine Freischaltung gilt für einen Browser.
+- **Papierkorb:** Das Mülleimer-Symbol entfernt eine Kasse nur aus der eigenen Liste. Sobald sich darin etwas ändert, kommt sie von selbst zurück. Kassen mit Änderungen, die man noch nicht gesehen hat, sind fett und mit ★ markiert.
 - **Teilnehmer** zeigt den Einladungslink und alle Personen. Entfernen geht nur, solange eine Person in keinem Eintrag namentlich vorkommt; Ausgaben für alle verteilen sich dann auf die übrigen.
 - **Ohne Netz** lässt sich die Kasse weiter ansehen und ergänzen, sobald sie auf dem Gerät einmal geladen wurde. Zum Nachsenden muss die App wieder offen sein.
 

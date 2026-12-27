@@ -53,6 +53,11 @@ test('mit Anmeldung und ID lässt sich eine Kasse nutzen', async () => {
   assert.equal(await request('DELETE', '/trips/t1/expenses/e1'), 200);
 });
 
+test('der Änderungszähler einer Kasse ist eine ganze Zahl', async () => {
+  assert.equal(await request('PATCH', '/trips/t1', { ...trip, changes: 3 }), 200);
+  assert.equal(await request('PATCH', '/trips/t1', { ...trip, changes: 'viele' }), 403);
+});
+
 test('Kassen lassen sich weder auflisten noch löschen', async () => {
   assert.equal(await request('GET', '/trips'), 403);
   assert.equal(await request('DELETE', '/trips/t1'), 403);
